@@ -5,7 +5,48 @@
 #include <functional>
 #include <new>
 
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 int Note::nextId_ = 1;
+
+// ---------- ввод строки в UTF-8 ----------
+bool readLineUtf8(std::istream& in, std::string& line) {
+#ifdef _WIN32
+    if (&in == &std::cin) {
+        HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD mode = 0;
+        if (h != INVALID_HANDLE_VALUE && GetConsoleMode(h, &mode)) {   // ввод идет из консоли
+            std::wstring wline;
+            wchar_t buf[256];
+            DWORD n = 0;
+            while (true) {
+                if (!ReadConsoleW(h, buf, 256, &n, NULL) || n == 0) {
+                    if (wline.empty()) return false;
+                    break;
+                }
+                wline.append(buf, n);
+                if (wline.back() == L'\n') break;
+            }
+            if (!wline.empty() && wline[0] == L'\x1A') return false;   // Ctrl+Z: конец ввода
+            while (!wline.empty() && (wline.back() == L'\n' || wline.back() == L'\r'))
+                wline.pop_back();
+            line.clear();
+            if (!wline.empty()) {
+                int len = WideCharToMultiByte(CP_UTF8, 0, wline.c_str(), (int)wline.size(),
+                                              NULL, 0, NULL, NULL);
+                line.assign(len, '\0');
+                WideCharToMultiByte(CP_UTF8, 0, wline.c_str(), (int)wline.size(),
+                                    &line[0], len, NULL, NULL);
+            }
+            return true;
+        }
+    }
+#endif
+    return static_cast<bool>(std::getline(in, line));
+}
 
 // ---------- вспомогательные функции ----------
 static std::string trim(const std::string& s) {
@@ -35,9 +76,16 @@ static int* allocBirth() {
 
 // ---------- проверки ----------
 void Note::validateText(const std::string& value, const std::string& fieldName) {
-    if (trim(value).empty())
+    std::string t = trim(value);
+    if (t.empty())
         throw NoteException(ErrorCode::EmptyField,
             "Поле \"" + fieldName + "\" не может быть пустым.");
+    for (size_t i = 0; i < t.size(); ++i) {
+        unsigned char ch = static_cast<unsigned char>(t[i]);
+        if (ch < 32 && ch != '\t')
+            throw NoteException(ErrorCode::InvalidArgument,
+                "Поле \"" + fieldName + "\" содержит недопустимые (управляющие) символы.");
+    }
 }
 
 void Note::validatePhone(const std::string& phone) {
@@ -195,7 +243,7 @@ std::istream& operator>>(std::istream& in, Note& note) {
         while (true) {
             if (interactive) std::cout << prompt;
             std::string line;
-            if (!std::getline(in, line))
+            if (!readLineUtf8(in, line))
                 throw NoteException(ErrorCode::InputError, "Ошибка чтения из потока ввода.");
             try {
                 check(line);

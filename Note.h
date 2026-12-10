@@ -2,6 +2,11 @@
 #include <iostream>
 #include <string>
 
+// Читает одну строку из потока в UTF-8. Для консоли Windows использует
+// широкий ввод (ReadConsoleW): обычный getline в кодовой странице UTF-8
+// на Windows 10 теряет русские буквы. Для остальных потоков -- std::getline.
+bool readLineUtf8(std::istream& in, std::string& line);
+
 // Запись телефонной книги: фамилия, имя, телефон, день рождения
 class Note {
 private:
